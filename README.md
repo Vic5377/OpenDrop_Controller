@@ -1,29 +1,53 @@
 # OpenDrop V4 Controller
 
-This Python controller uses pySerial to communicate with an OpenDrop V4 board over USB. It maps the fluxel labels on a cartridge to the board’s 128 electrode outputs. You can change the layout in JSON without changing the serial protocol.
+Control an OpenDrop V4 board over USB from the terminal or your own Python application. You can select fluxels, dispense from reservoirs and read board feedback. A JSON layout maps each cartridge’s labels and coordinates to the board’s 128 electrode outputs.
 
 ## Getting started
 
-From the project directory, install the dependencies in your Python environment.
+Open a terminal in the project directory and install the dependencies in your Python environment.
 
 ```sh
 python -m pip install -r requirements.txt
 ```
 
-You can check the original 16 × 8 layout without connecting a board. Run this example from the project directory.
+Connect the board over USB and start the Basic Controller. If you use a custom cartridge, [select its layout](#custom-cartridge-layouts) before launching.
 
-```python
-from layout import Layout
-
-board = Layout("Layouts/layout_0.json")
-print(board.LabelToFrame(17))        # 17
-print(board.FrameToCoordinate(17))   # (2, 1)
-print(board.ReservoirToFrame(1))     # 113
+```sh
+python basic_controller.py
 ```
+
+At `OpenDrop serial port:`, enter the board’s port name or full device path. You can enter a known port even if it is missing from the list. The controller clears the electrodes on startup and displays `OpenDrop>`.
+
+At the prompt, enter a fluxel label from your layout. Use `clear` to turn off all electrodes or `q` to disconnect.
+
+## Basic Controller
+
+Enter one command per line. Use the labels, coordinates and reservoir IDs defined in your active layout. The examples below use the default cartridge.
+
+| Command | Example | Action |
+| --- | --- | --- |
+| `<label>` | `17` | Energize one fluxel by label. |
+| `<x>,<y>` | `2,1` | Energize one fluxel by zero-based layout column and row. |
+| `r<id>` | `r1` | Run the six-frame dispense sequence for a reservoir. |
+| `feedback on` / `feedback off` | `feedback on` | Change the feedback setting for the next transmission and subsequent frames. |
+| `clear` | `clear` | Turn off all electrodes and keep the session open. |
+| `q` | `q` | Send a clear frame and disconnect. |
+
+Selecting a fluxel replaces the previous electrode pattern in a single frame. Invalid input leaves the current pattern unchanged.
+
+Dispensing pauses the prompt until all six frames have been sent, with a 0.5-second delay between frames. The final frame keeps the reservoir and receiving fluxel active until you select another pattern or clear the electrodes. The completion message confirms the sequence finished, but cannot verify physical droplet movement.
+
+### Reading feedback
+
+Feedback starts off. Enter `feedback on` to enable it on the next transmission. Changing the setting alone sends no frame. Selecting a fluxel or entering `clear` prints the decoded reply, including feedback positions, three temperature readings and the board ID.
+
+`feedback_positions` contains **frame indices** from 0 to 127. On a custom layout, these can differ from the labels you enter. Use `GetFeedback(reply)` in Python to convert them to labels.
 
 ## Custom cartridge layouts
 
-Copy [layout_0.json](Layouts/layout_0.json) to a new file such as `layout_1.json`. Use [Fluxel_Lookup.md](Fluxel_Lookup.md) or the conversion formula: `frame_index = 8 * (X - 1) + (Y - 1)` to find the frame index for each PCB electrode.
+The Basic Controller defaults to [layout_0.json](Layouts/layout_0.json). To use another layout, set `LAYOUT_FILE` in [basic_controller.py](basic_controller.py) to the path of your cartridge’s JSON file.
+
+To create a layout, copy the default file and edit the copy. Use [Fluxel_Lookup.md](Fluxel_Lookup.md) or the formula `frame_index = 8 * (X - 1) + (Y - 1)` to find the frame index for each PCB electrode.
 
 A **label** is the integer you pass to `Energize()`. A **frame index** selects the physical output wired to that electrode. Keep the hardware index when you move or relabel a fluxel.
 
@@ -72,6 +96,7 @@ Keep the original IDs of installed reservoirs and omit any that are absent. In [
 
 | Module | Responsibility |
 | --- | --- |
+| [basic_controller.py](basic_controller.py) | Runs the terminal interface, accepts commands and prints decoded replies. |
 | [core.py](core.py) | Lists serial ports, manages the connection, sends 32-byte commands and decodes 24-byte replies. |
 | [layout.py](layout.py) | Converts between labels, coordinates and frame indices, and looks up each reservoir’s receiving electrode. |
 | [functions.py](functions.py) | Provides electrode control, feedback conversion and six-step reservoir dispensing. |

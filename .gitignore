@@ -8,6 +8,7 @@ __pycache__/
 
 # Testing
 .pytest_cache/
+/simulated_port.py
 
 # macOS
 .DS_Store
