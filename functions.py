@@ -34,8 +34,11 @@ class Operations:
     def GetFeedback(self, reply: dict) -> list[int]:
         feedback_labels = []
 
-        for frame in reply['feedback_positions']:
-            feedback_labels.append(self.layout.FrameToLabel(frame))
+        for frame in reply["feedback_positions"]:
+            try:
+                feedback_labels.append(self.layout.FrameToLabel(frame))
+            except KeyError:
+                continue
 
         return feedback_labels
 
