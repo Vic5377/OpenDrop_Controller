@@ -1,8 +1,16 @@
 # OpenDrop V4 Controller
 
-Control an OpenDrop V4 board over USB using a terminal, a keyboard-driven graphical interface or your own Python application. You can select fluxels, dispense from reservoirs and read board feedback. A JSON layout maps each cartridge’s labels and coordinates to the board’s 128 electrode outputs.
+> [!CAUTION]
+> **Untested on physical hardware. Safety has not been verified. Do not connect a physical board.**
+
+This experimental Python controller for OpenDrop V4 provides a terminal interface, a keyboard-driven graphical interface and a Python API. It supports fluxel selection, reservoir dispensing and board feedback. A JSON layout maps each cartridge’s labels and coordinates to the board’s 128 electrode outputs.
 
 ## Getting started
+
+**Recommended environment**
+
+- Python 3.13
+- Tkinter (required for the Joystick Controller)
 
 Open a terminal in the project directory and install the dependencies in your Python environment.
 
@@ -10,14 +18,26 @@ Open a terminal in the project directory and install the dependencies in your Py
 python -m pip install -r requirements.txt
 ```
 
-Connect the board over USB and choose one controller. If you use a custom cartridge, [select its layout](#custom-cartridge-layouts) before launching.
+### Check a layout offline
+
+Run this from the project directory to check the bundled 14 × 6 layout without opening a serial port.
+
+```sh
+python -c "from layout import Layout; board = Layout('Layouts/layout_1.json'); print(board.LabelToFrame(87))"
+```
+
+The expected output is `114`, the hardware frame index for label `87`.
+
+### Run a controller
+
+Both controllers require a serial device that accepts 32-byte commands and returns 24-byte replies. For testing, supply your own compatible simulator. This repository does not include one. [Select the layout](#custom-cartridge-layouts) before launching a controller.
 
 | Controller | Launch command | Use it to |
 | --- | --- | --- |
 | [Basic Controller](#basic-controller) | `python basic_controller.py` | Enter labels, coordinates and commands in the terminal. |
 | [Joystick Controller](#joystick-controller) | `python joystick_controller.py` | Move with the arrow keys and see electrode activity and feedback on the cartridge layout. |
 
-At `OpenDrop serial port:`, enter the board’s port name or full device path in the terminal. You can enter a known port even if it is missing from the list. Both controllers clear the electrodes on startup.
+At `OpenDrop serial port:`, enter the simulator’s port name or full device path, even if it is missing from the list. Both controllers send a clear command as soon as they connect.
 
 ## Basic Controller
 
@@ -42,7 +62,7 @@ Feedback starts off. Enter `feedback on` to enable it on the next transmission. 
 
 `feedback_positions` contains **frame indices** from 0 to 127. On a custom layout, these can differ from the labels you enter. The Basic Controller prints the raw positions. In Python, `Operations.GetFeedback(reply)` returns labels in the same order, skipping frame indices with no label in the active layout. The raw reply stays unchanged.
 
-For example, if a reply contains `[8, 9, 15, 17]` on the [14 × 6 redesign](#example-with-four-reservoirs), the mapped labels are `[9, 17]`. Positions `8` and `15` are unused.
+For example, on the [14 × 6 redesign](#example-with-four-reservoirs), `GetFeedback()` maps frame indices `[8, 9, 15, 17]` to labels `[8, 14]`. It skips unused frames `8` and `15`. Frame `9` maps to label `8`, and frame `17` maps to label `14`.
 
 ## Joystick Controller
 
@@ -78,11 +98,13 @@ Feedback starts off. Pressing `f` clears the circles and sends no frame. With fe
 
 ## Custom cartridge layouts
 
-Both [basic_controller.py](basic_controller.py) and [joystick_controller.py](joystick_controller.py) default to [Layouts/layout_0.json](Layouts/layout_0.json). Copy that file to `Layouts/layout_1.json` and edit the copy. In each controller you use, set the path before launching it.
+Both [basic_controller.py](basic_controller.py) and [joystick_controller.py](joystick_controller.py) default to the original 14 × 8 grid in [layout_0.json](Layouts/layout_0.json). To use the bundled 14 × 6 grid in [layout_1.json](Layouts/layout_1.json), change `LAYOUT_FILE` in the controller you plan to run.
 
 ```python
 LAYOUT_FILE = Path(__file__).resolve().parent / "Layouts" / "layout_1.json"
 ```
+
+For a custom layout, copy either file to a new filename such as `Layouts/my_layout.json`. Edit the copy and update `LAYOUT_FILE` to match. Both bundled files currently share the same internal name, so check the filename when switching layouts.
 
 ### Choose the grid dimensions
 
@@ -136,22 +158,20 @@ Label `3` is at `mapping[1][0]`. The matching entry in `frame_index_by_column[1]
 
 ### Example with four reservoirs
 
-The **14 × 6 redesign** removes PCB rows 1 and 8 from PCB columns 2 through 15. The two outer columns still use all eight positions. Start with [layout_0.json](Layouts/layout_0.json) and keep the existing labels for surviving electrodes.
+The **14 × 6 redesign** in [layout_1.json](Layouts/layout_1.json) keeps the original 16 × 8 frame matrix. In grid columns `1` through `14`, the top and bottom positions are `null`. The two outer columns retain all eight reservoir pads each.
 
-1. Rename the layout. Keep `"columns": 16`, `"rows": 8` and the entire `frame_index_by_column` matrix unchanged.
-2. In `mapping`, leave columns `0` and `15` unchanged. For each column from `1` through `14`, replace the first and last labels with JSON `null`. Keep the six middle labels in place.
-3. Update the four receiving labels using the table below. Each receiver must be a mapped grid electrode next to its reservoir.
+Labels run consecutively down each column, skipping empty positions. The left reservoir pads use labels `0–7`, the regular grid uses `8–91`, and the right reservoir pads use `92–99`. The hardware frame indices stay fixed.
 
 For example, these two arrays describe grid column `x = 1`, the first column of regular electrodes.
 
 | Matrix | Eight entries from top to bottom |
 | --- | --- |
 | `frame_index_by_column[1]` | `[8, 9, 10, 11, 12, 13, 14, 15]` |
-| `mapping[1]` | `[null, 9, 10, 11, 12, 13, 14, null]` |
+| `mapping[1]` | `[null, 8, 9, 10, 11, 12, 13, null]` |
 
-The first selectable fluxel in this column is at `(1, 1)` and has label `9`. The Basic Controller rejects `1,0` and `1,7`. The Joystick Controller skips these positions when drawing the grid and linking arrow-key moves.
+The first selectable fluxel at `(1, 1)` has **label `8` and frame index `9`**. In the Basic Controller, enter either `8` or `1,1` to select it. The Basic Controller rejects `1,0` and `1,7`. The Joystick Controller skips these positions when drawing the grid and linking arrow-key moves.
 
-The result is **84 regular electrodes, 16 reservoir pads and 28 empty positions**. The joystick displays the 16 pads as four reservoir shapes. To check the layout without a board, run this from the project directory after saving the file.
+The result is **84 regular electrodes, 16 reservoir pads and 28 empty positions**. The joystick displays the 16 pads as four reservoir shapes. To verify the bundled layout, run these checks in Python from the project directory.
 
 ```python
 from layout import Layout
@@ -159,20 +179,21 @@ from layout import Layout
 board = Layout("Layouts/layout_1.json")
 assert (board.columns, board.rows) == (16, 8)
 assert sum(label is None for col in board.mapping for label in col) == 28
-assert board.CoordinateToFrame(1, 1) == 9
+assert board.CoordinateToFrame(1, 1) == board.LabelToFrame(8) == 9
+assert [board.ReservoirToLabel(i) for i in range(1, 5)] == [87, 90, 9, 12]
 assert [board.ReservoirToFrame(i) for i in range(1, 5)] == [114, 117, 10, 13]
 ```
 
 ### Reservoirs
 
-Keep the original IDs of installed reservoirs and omit any that are absent. Set `receiving_fluxel` to the **label** of the receiving electrode. In the two layouts below, each retained label equals its hardware frame index.
+Keep the original IDs of installed reservoirs and omit any that are absent. Set `receiving_fluxel` to the receiving electrode’s **label**. In `layout_0.json`, labels match frame indices. In `layout_1.json`, the controller looks up the frame for each label as shown below.
 
-| ID | `position` | Original label | 14 × 6 redesign label | Redesign grid coordinate |
-| --- | --- | ---: | ---: | --- |
-| `"1"` | `top_right` | 113 | 114 | `(14, 2)` |
-| `"2"` | `bottom_right` | 118 | 117 | `(14, 5)` |
-| `"3"` | `top_left` | 9 | 10 | `(1, 2)` |
-| `"4"` | `bottom_left` | 14 | 13 | `(1, 5)` |
+| ID | `position` | Original label | 14 × 6 label | 14 × 6 frame index | 14 × 6 coordinate |
+| --- | --- | ---: | ---: | ---: | --- |
+| `"1"` | `top_right` | 113 | 87 | 114 | `(14, 2)` |
+| `"2"` | `bottom_right` | 118 | 90 | 117 | `(14, 5)` |
+| `"3"` | `top_left` | 9 | 9 | 10 | `(1, 2)` |
+| `"4"` | `bottom_left` | 14 | 12 | 13 | `(1, 5)` |
 
 For example, if you relabel the electrode at `(14, 2)` as `300`, set reservoir `"1"` to `"receiving_fluxel": 300`. Keep `frame_index_by_column[14][2]` at `114`. The controller resolves label `300` to frame index `114` when dispensing.
 
@@ -191,3 +212,17 @@ Each reservoir’s four internal frame indices are fixed in `Operations.RESERVOI
 Each `Energize()` call replaces the entire electrode pattern. Pass all desired labels together, as in `Energize(1, 3, 5)`. `Clear()` turns off all electrodes. `Dispense()` leaves the reservoir and receiving electrode active after the last step.
 
 `SetFeedback()` changes the setting sent with the next command. `GetFeedback(reply)` converts the returned frame indices to labels. Magnet and temperature methods in `Operations` are placeholders.
+
+## Acknowledgements
+
+This project is an unofficial Python controller for the [OpenDrop](https://github.com/GaudiLabs/OpenDrop) digital microfluidics platform developed by GaudiLabs.
+
+The original Processing-based [OpenDrop Controller 4.25](https://github.com/GaudiLabs/OpenDrop/tree/master/OpenDropController4_25) was used as a reference for the serial communication protocol, electrode mapping and feedback decoding.
+
+This project is not affiliated with or endorsed by GaudiLabs.
+
+## License
+
+The original work in this repository is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 defines the Anthropic exclusion and explains how it applies to independent users.
+
+GaudiLabs publishes [OpenDrop](https://github.com/GaudiLabs/OpenDrop) under the [GNU GPL v3.0](https://github.com/GaudiLabs/OpenDrop/blob/master/license.txt). Its software and designs remain under their original terms.
